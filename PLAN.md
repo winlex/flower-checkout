@@ -1,4 +1,4 @@
-# План реализации: импорт заказа в вебе и выдача на кассе
+# flower-checkout — план реализации: импорт заказа в вебе и выдача на кассе
 
 Тестовое задание Senior Fullstack. Стек: **Symfony 7 / PHP 8.3 + PostgreSQL** (бэкенд),
 **Angular** (веб-админка), **Qt 6/C++** (касса). Всё разворачивается через **Docker Compose**.
@@ -6,7 +6,7 @@
 ## 1. Архитектура и структура репозитория
 
 ```
-/workspace
+flower-checkout/
 ├── README.md               # запуск (docker compose), шаги проверок, гарантии
 ├── PLAN.md                 # этот план
 ├── docker-compose.yml      # оркестрация всего стека
@@ -17,16 +17,25 @@
 │   ├── src/Repository/     # OrderRepository (импорт, выдача)
 │   └── tests/              # интеграционные тесты гарантий
 ├── docker/
-│   ├── backend/Dockerfile  # php:8.3-fpm + pdo_pgsql
-│   ├── web/Dockerfile      # nginx: раздача собранного Angular + прокси /api
-│   └── web/nginx.conf
+│   ├── php-fpm/Dockerfile  # php:8.3-fpm + pdo_pgsql
+│   ├── nginx/              # API-gateway: /api -> php-fpm:9000 (внутренний)
+│   │   ├── Dockerfile
+│   │   └── nginx.conf
+│   └── web/                # nginx: статика Angular + /api -> nginx
+│       ├── Dockerfile
+│       ├── nginx.conf
+│       └── placeholder/    # заглушка этапа 1 до появления Angular
 ├── web/                    # Angular
 ├── pos/                    # Qt 6 / CMake
-└── scripts/                # reset-db.sh, test-concurrent-import.sh,
-                            # test-lost-response.sh, run-all.sh
+├── docs/                   # инструкции по ручному тестированию
+│   ├── manual-testing-scripts.md
+│   ├── manual-testing-terminal.md
+│   └── manual-testing-docker.md
+└── manual-tests/           # reset-db.sh, test-*.sh, run-stage1-checks.sh
 ```
 
-Один преднастроенный магазин, один заказ `MP-1001` из `marketplace-order.json`.
+Приложение — `flower-checkout`. Один преднастроенный магазин, один заказ `MP-1001`
+из `marketplace-order.json`.
 Авторизация, тарифы, фильтры, мобильная вёрстка — вне задания.
 
 ## 2. Docker-стек: что в контейнерах и почему
@@ -34,9 +43,9 @@
 ```yaml
 services:
   db:        # postgres:16-alpine, том data, healthcheck pg_isready
-  backend:   # php:8.3-fpm (Symfony), entrypoint: doctrine migrations:migrate → php-fpm
-  web:       # nginx: собранный Angular (статика) + reverse proxy /api → backend:9000
-  adminer:   # (опционально, profile "tools") — удобный просмотр БД при проверках
+  php-fpm:   # php:8.3-fpm (Symfony), entrypoint: doctrine migrations:migrate → php-fpm
+  nginx:     # внутренний API-gateway: /api → php-fpm:9000 (FastCGI)
+  web:       # публичный вход: статика Angular + /api → nginx
 ```
 
 Часть на Qt (касса) запускается отдельно после старта Docker.
@@ -53,6 +62,30 @@ REST over JSON, Symfony 7 (routing в контроллерах), Doctrine DBAL/O
 | `GET` | `/api/orders` | Список заказов (для обоих клиентов) |
 | `GET` | `/api/orders/{id}` | Текущее состояние одного заказа (для сверки в Qt) |
 | `POST` | `/api/orders/{id}/release` | Выдача заказа, идемпотентная |
+
+Входной контракт (`marketplace-order.json`):
+
+```json
+{
+  "orders": [
+    {
+      "id": "MP-1001",
+      "status": "NEW",
+      "items": [
+        {
+          "sku": "B-101",
+          "name": "Букет «Нежность»",
+          "qty": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+API читает `orders[].id` как внешний идентификатор и сохраняет `orders[].items`
+как есть (`sku`, `name`, `qty`). Поле `status` во входе игнорируется: новый заказ
+всегда создаётся в `NEW`, а перевести его в `RELEASED` может только выдача.
 
 Ответы импорта (создание отличимо от «уже известен»):
 - `201 { "created": ["MP-1001"], "existing": [] }` — заказ создан;
@@ -100,17 +133,29 @@ CREATE TABLE orders (
 - Импорт **никогда не обновляет статус существующей строки** (`DO NOTHING`,
   а не `DO UPDATE`), поэтому не может затереть «Выдан».
 
-**Гарантия «выдача сохраняется»** — выдача это **одна атомарная операция**:
+**Гарантия «выдача сохраняется»** — выдача это **одна атомарная SQL-операция**
+(conditional `UPDATE` + чтение в одном CTE):
 ```sql
-UPDATE orders SET status = 'RELEASED', updated_at = now()
-WHERE external_id = $1;   -- без предусловий, без чтения перед записью
+WITH updated AS (
+    UPDATE orders SET status = 'RELEASED', updated_at = now()
+    WHERE external_id = $1 AND status = 'NEW'   -- compare-and-set
+    RETURNING id, external_id, status, items, created_at, updated_at, TRUE AS first_release
+)
+SELECT ... FROM updated
+UNION ALL
+SELECT ..., FALSE FROM orders
+WHERE external_id = $1 AND NOT EXISTS (SELECT 1 FROM updated)
+LIMIT 1;
 ```
-- Никакого read-modify-write → нет потерянных обновлений;
-- операция идемпотентна: повторная выдача меняет строку на то же значение и
-  возвращает тот же ответ (`alreadyReleased: true` при повторе);
+- `WHERE status = 'NEW'` — это compare-and-set: только первый запрос переводит
+  строку в `RELEASED`; конкурентный запрос ждёт блокировку, видит уже `RELEASED`
+  и возвращает `alreadyReleased: true`, ничего не перезаписывая;
+- никакого read-modify-write на уровне приложения → нет потерянных обновлений;
+- операция идемпотентна: повторная выдача возвращает тот же `order` и
+  `alreadyReleased: true`;
 - статус монотонный: `NEW → RELEASED`, обратных переходов нет, импорт их не создаёт;
-- при одновременном импорте + выдаче: транзакции изолированы, импорт вообще
-  не пишет в `status`, поэтому итог после успешной выдачи — всегда `RELEASED`;
+- при одновременном импорте + выдаче: импорт вообще не пишет в `status`
+  (`ON CONFLICT DO NOTHING`), поэтому итог после успешной выдачи — всегда `RELEASED`;
 - после ответа клиент может перечитать состояние через `GET /api/orders/{id}`.
 
 Конкурентность в Docker: **php-fpm** (несколько воркеров) за nginx — запросы
@@ -127,15 +172,18 @@ WHERE external_id = $1;   -- без предусловий, без чтения 
 - Поднять PostgreSQL, создать БД, прогнать миграции.
 
 ### Этап 1 — Symfony API + тесты гарантий
-Контроллеры, репозиторий, миграции, скрипты `reset-db.sh` и проверок.
+Контроллеры, репозиторий, миграции, скрипты `manual-tests/reset-db.sh` и проверок.
 **Проверка А (идемпотентность):** два последовательных `POST /api/import` →
 `201 created`, затем `200 existing`; `GET /api/orders` → ровно 1 заказ, статус не изменился.
-**Проверка Б (гонка):** `scripts/test-concurrent-import.sh` — два параллельных
+**Проверка Б (гонка):** `manual-tests/test-concurrent-import.sh` — два параллельных
 импорта на пустую базу (`curl & curl & wait`), печатает оба ответа (ожидается
 `201` + `200` в любом порядке) и итоговый `GET` → ровно один заказ.
 **Проверка В (выдача):** `POST /release` дважды → одинаковый `200`, второй с
 `alreadyReleased: true`; импорт во время/после выдачи не меняет статус.
 PHPUnit-интеграционные тесты прогоняют все три по живому серверу.
+**Проверка в Docker:** `docker compose up -d --build`
+(db + php-fpm + nginx + web), затем `curl`-сценарии из
+`docs/manual-testing-docker.md`.
 
 ### Этап 2 — Angular (веб-админка)
 Экран один, но с двумя зонами:
@@ -145,7 +193,10 @@ PHPUnit-интеграционные тесты прогоняют все три
 - кнопка **«Обновить»** + фоновый polling `GET /api/orders` каждые 5 с
   (выбор способа обновления — требование задания), чтобы менеджер
   увидел выдачу, сделанную на кассе.
-Раздаётся nginx из compose (собранный билд), в dev — `ng serve` внутри контейнера/node.
+Раздаётся сервисом `web` (nginx): на этапе 2 его Dockerfile собирает Angular
+и кладёт статику в `/usr/share/nginx/html`; `/api` он проксирует во внутренний
+`nginx` → `php-fpm:9000`. В dev — `ng serve` с `proxy.conf.json` на
+`http://localhost:8080` (web) либо на `php -S`.
 
 ### Этап 3 — Qt 6 / C++ (касса)
 Экраны: список заказов + действие в нём.
@@ -167,7 +218,7 @@ PHPUnit-интеграционные тесты прогоняют все три
 ### Этап 4 — сквозной прогон и README
 1. Основной сценарий целиком через оба приложения (повторный импорт →
    один заказ, статус «Выдан», веб сообщает «уже импортирован»).
-2. Фиксация проверок 2 и 3 (скрипты + логи).
+2. Фиксация проверок 2 и 3 (`manual-tests` + логи).
 3. `README.md`: `docker compose up --build` + сборка Qt, шаги каждой проверки,
    где и почему обеспечиваются гарантии (см. §4), ключевые решения и
    **оставленные ограничения** (без авторизации, одиночный магазин, статусы
@@ -184,8 +235,9 @@ PHPUnit-интеграционные тесты прогоняют все три
 
 ## 7. Риски и запасные варианты
 
-- **Docker** — конфигурация рассчитана на запуск через `docker compose up`;
-  возможны мелкие правки compose после первого запуска.
+- **Docker** — `docker compose config` и сборка `nginx`/`web` проходят;
+  полная сборка `php-fpm` упирается в медленную загрузку базового слоя.
+  Возможны мелкие правки compose после первого `docker compose up`.
 - **composer/сетевые зависимости** — Symfony + Doctrine тянут пакеты при
   сборке образа; кэш volumes для composer ускоряет повторные сборки.
 - **Angular + Node 24** — engines Angular CLI могут ругаться; запасной путь:

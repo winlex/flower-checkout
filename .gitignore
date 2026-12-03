@@ -1,6 +1,9 @@
 # OpenCode local session data
 .opencode/
 
+# Local Docker data root (never part of the project)
+.docker/
+
 # OS / editor files
 .DS_Store
 Thumbs.db

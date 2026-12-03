@@ -1,5 +1,5 @@
 #!/bin/sh
-# Backend entrypoint: apply Doctrine migrations once, then start php-fpm.
+# PHP-FPM entrypoint: apply Doctrine migrations once, then start php-fpm.
 set -eu
 
 # Keep the FPM pool size configurable (needed for the concurrent-import check).
@@ -11,5 +11,11 @@ php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migratio
 
 # The migration command may create cache/log files as root; FPM workers run as www-data.
 chown -R www-data:www-data var
+
+# Allow one-off commands, e.g.:
+#   docker compose run --rm php-fpm php bin/console doctrine:query:sql "..."
+if [ "$#" -gt 0 ]; then
+    exec "$@"
+fi
 
 exec php-fpm

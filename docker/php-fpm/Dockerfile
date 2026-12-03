@@ -1,4 +1,4 @@
-# Backend image: Symfony 7 on PHP 8.3 FPM with PostgreSQL support.
+# flower-checkout PHP-FPM image: Symfony 7 on PHP 8.3 FPM with PostgreSQL support.
 # Build context is the repository root (see docker-compose.yml).
 
 FROM composer:2 AS composer
@@ -9,7 +9,7 @@ FROM php:8.3-fpm-alpine
 # to run so that vendor/autoload_runtime.php is generated.
 ENV COMPOSER_ALLOW_SUPERUSER=1
 
-RUN apk add --no-cache libpq git unzip \
+RUN apk add --no-cache libpq git unzip curl jq \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS postgresql-dev \
     && docker-php-ext-install pdo_pgsql \
     && apk del .build-deps
@@ -24,7 +24,7 @@ RUN composer install --no-dev --no-interaction --prefer-dist --no-progress \
     && mkdir -p var/cache var/log \
     && chown -R www-data:www-data var
 
-COPY docker/backend/entrypoint.sh /usr/local/bin/backend-entrypoint
-RUN chmod +x /usr/local/bin/backend-entrypoint
+COPY docker/php-fpm/entrypoint.sh /usr/local/bin/php-fpm-entrypoint
+RUN chmod +x /usr/local/bin/php-fpm-entrypoint
 
-ENTRYPOINT ["backend-entrypoint"]
+ENTRYPOINT ["php-fpm-entrypoint"]

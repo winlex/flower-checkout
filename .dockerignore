@@ -1,5 +1,6 @@
 .git
 .opencode
+.docker
 **/node_modules
 **/vendor
 **/var/cache

@@ -1,4 +1,4 @@
-name: orders
+name: flower-checkout
 
 services:
   db:
@@ -16,10 +16,10 @@ services:
       retries: 20
     restart: unless-stopped
 
-  backend:
+  php-fpm:
     build:
       context: .
-      dockerfile: docker/backend/Dockerfile
+      dockerfile: docker/php-fpm/Dockerfile
     environment:
       APP_ENV: prod
       APP_DEBUG: "0"
@@ -38,6 +38,27 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # Internal API gateway: HTTP in, FastCGI to php-fpm.
+  # Not published to the host; the public entrypoint is `web`.
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    expose:
+      - "80"
+    depends_on:
+      php-fpm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/orders >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  # Public entrypoint: Angular static files + /api proxy to the gateway.
+  # Stage 1 serves a placeholder; stage 2 adds the Angular build.
   web:
     build:
       context: .
@@ -45,19 +66,16 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      backend:
+      nginx:
         condition: service_healthy
-    restart: unless-stopped
-
-  # Optional database UI: docker compose --profile tools up -d
-  adminer:
-    image: adminer:4
-    profiles: ["tools"]
-    ports:
-      - "8081:8080"
-    depends_on:
-      db:
-        condition: service_healthy
+    healthcheck:
+      # Check only that this container serves static files. The API chain is
+      # already covered by the `nginx` healthcheck.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
     restart: unless-stopped
 
 volumes:
