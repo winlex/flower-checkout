@@ -1,0 +1,9 @@
+.git
+.opencode
+**/node_modules
+**/vendor
+**/var/cache
+**/var/log
+web/dist
+pos/build
+*.log

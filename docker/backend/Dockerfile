@@ -1,0 +1,30 @@
+# Backend image: Symfony 7 on PHP 8.3 FPM with PostgreSQL support.
+# Build context is the repository root (see docker-compose.yml).
+
+FROM composer:2 AS composer
+
+FROM php:8.3-fpm-alpine
+
+# Composer runs as root during the image build; allow its plugins (Flex/runtime)
+# to run so that vendor/autoload_runtime.php is generated.
+ENV COMPOSER_ALLOW_SUPERUSER=1
+
+RUN apk add --no-cache libpq git unzip \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS postgresql-dev \
+    && docker-php-ext-install pdo_pgsql \
+    && apk del .build-deps
+
+COPY --from=composer /usr/bin/composer /usr/bin/composer
+
+WORKDIR /app
+
+COPY server/ /app/
+RUN composer install --no-dev --no-interaction --prefer-dist --no-progress \
+        --optimize-autoloader --no-scripts \
+    && mkdir -p var/cache var/log \
+    && chown -R www-data:www-data var
+
+COPY docker/backend/entrypoint.sh /usr/local/bin/backend-entrypoint
+RUN chmod +x /usr/local/bin/backend-entrypoint
+
+ENTRYPOINT ["backend-entrypoint"]

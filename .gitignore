@@ -1,1 +1,59 @@
+# OpenCode local session data
 .opencode/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Root-level local environment / secrets
+/.env
+/.env.local
+/.env.*.local
+docker-compose.override.yml
+
+# PHP / Symfony
+/server/vendor/
+/server/var/
+/server/public/bundles/
+/server/.env.local
+/server/.env.local.php
+/server/.env.*.local
+/server/config/secrets/prod/prod.decrypt.private.php
+/server/.phpunit.result.cache
+/server/.phpunit.cache/
+/server/coverage/
+
+# Node / Angular
+/web/node_modules/
+/web/dist/
+/web/.angular/
+/web/coverage/
+/web/.env.local
+/web/.env.*.local
+
+# Qt / CMake
+/pos/build/
+/pos/build*/
+/pos/CMakeFiles/
+/pos/CMakeCache.txt
+/pos/cmake_install.cmake
+/pos/Makefile
+/pos/*.user
+/pos/.qt/
+/pos/.qtc_clangd/
+/pos/moc_*.cpp
+/pos/qrc_*.cpp
+/pos/ui_*.h
+/pos/*.o
+/pos/*.a
+/pos/*.so
+/pos/*.dylib
+/pos/*.dll
+
+# Logs / temporary files
+*.log
+*.pid
