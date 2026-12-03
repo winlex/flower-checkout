@@ -155,4 +155,31 @@ describe('App', () => {
       'Не удалось загрузить заказы: не удалось загрузить список заказов. HTTP 503.',
     );
   });
+
+  it('polls every 5 seconds and shows a release made at the checkout', async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      http.expectOne('/api/orders').flush({ orders: [newOrder] });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // The cashier releases the order; the next poll must pick it up.
+      vi.advanceTimersByTime(5_000);
+      http.expectOne('/api/orders').flush({ orders: [{ ...newOrder, status: 'RELEASED' }] });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+      expect(text).toContain('Автообновление каждые 5 с');
+      expect(text).toContain('Выдан');
+
+      // No extra requests until the next interval.
+      vi.advanceTimersByTime(4_999);
+      expect(() => http.expectOne('/api/orders')).toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
