@@ -2,6 +2,7 @@
 .opencode
 .docker
 **/node_modules
+**/.angular
 **/vendor
 **/var/cache
 **/var/log

@@ -461,7 +461,7 @@ docker compose exec -T php-fpm php bin/console doctrine:query:sql "CREATE SCHEMA
 docker compose exec -T php-fpm php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-После этапа 2 `web` начнёт раздавать Angular, а `/api` по-прежнему будет проксировать в `nginx` → `php-fpm:9000`. Команда запуска не изменится.
+`web` раздаёт Angular-админку на `http://localhost:8080/` и проксирует `/api` в `nginx` → `php-fpm:9000`. Проверка веб-интерфейса описана в [`docs/manual-testing-docker.md`](manual-testing-docker.md), раздел 7.
 
 ## 10. Частые проблемы
 

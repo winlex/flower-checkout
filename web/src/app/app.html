@@ -1,0 +1,136 @@
+<main class="page">
+  <header class="page__header">
+    <div class="page__intro">
+      <p class="eyebrow">flower-checkout</p>
+      <h1>Заказы магазина</h1>
+      <p class="subtitle">Импортируйте заказ с маркетплейса и следите за выдачей на кассе.</p>
+    </div>
+
+    <div class="toolbar">
+      <input
+        #fileInput
+        class="visually-hidden"
+        type="file"
+        accept="application/json,.json"
+        (change)="onFileSelected($event)"
+      />
+      <button
+        class="btn btn--primary"
+        type="button"
+        (click)="fileInput.click()"
+        [disabled]="importing()"
+      >
+        {{ importing() ? 'Загрузка…' : 'Загрузить заказ' }}
+      </button>
+      <button class="btn" type="button" (click)="refresh()" [disabled]="loading()">
+        {{ loading() ? 'Обновление…' : 'Обновить' }}
+      </button>
+    </div>
+  </header>
+
+  @if (banner(); as message) {
+    <div
+      class="banner"
+      [class.banner--success]="message.kind === 'success'"
+      [class.banner--info]="message.kind === 'info'"
+      [class.banner--error]="message.kind === 'error'"
+      [attr.role]="message.kind === 'error' ? 'alert' : 'status'"
+    >
+      <p class="banner__text">{{ message.text }}</p>
+      <button
+        class="banner__close"
+        type="button"
+        aria-label="Закрыть сообщение"
+        (click)="banner.set(null)"
+      >
+        ×
+      </button>
+    </div>
+  }
+
+  <section class="card" aria-labelledby="orders-title">
+    <div class="card__head">
+      <div>
+        <h2 id="orders-title">
+          Заказы <span class="count">{{ orderCount() }}</span>
+        </h2>
+        <p class="meta">{{ lastUpdatedLabel() }}</p>
+      </div>
+      <p class="polling">
+        <span class="polling__dot" aria-hidden="true"></span> Автообновление каждые 5 с
+      </p>
+    </div>
+
+    @if (loadError(); as error) {
+      <div class="inline-error" role="alert">
+        <p>Не удалось загрузить заказы: {{ error }}</p>
+        <button class="btn btn--small" type="button" (click)="refresh()" [disabled]="loading()">
+          Повторить
+        </button>
+      </div>
+    }
+
+    @if (loading() && orders().length === 0) {
+      <p class="placeholder">Загружаем заказы…</p>
+    } @else if (orders().length === 0) {
+      <div class="empty">
+        <p class="empty__title">Заказов пока нет</p>
+        <p class="empty__text">
+          Нажмите «Загрузить заказ» и выберите <code>marketplace-order.json</code>.
+        </p>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Внешний ID</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Позиции</th>
+              <th scope="col">Обновлён</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (order of orders(); track order.externalId) {
+              <tr>
+                <td>
+                  <code class="external-id">{{ order.externalId }}</code>
+                </td>
+                <td>
+                  <span [class]="statusClass(order.status)">{{ statusLabel(order.status) }}</span>
+                </td>
+                <td>
+                  @if (order.items.length > 0) {
+                    <ul class="items">
+                      @for (item of order.items; track $index) {
+                        <li class="item">
+                          <span class="item__name">{{ item.name || 'Позиция без названия' }}</span>
+                          <span class="item__meta">
+                            @if (item.sku) {
+                              <span class="item__sku">{{ item.sku }}</span>
+                            }
+                            <span class="item__qty">× {{ item.qty ?? 1 }}</span>
+                          </span>
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    <span class="muted">Нет позиций</span>
+                  }
+                </td>
+                <td class="muted nowrap">{{ formatDate(order.updatedAt) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <footer class="page__footer">
+    <p>
+      Заказы обновляются автоматически — выдача, сделанная на кассе, появится здесь без
+      перезагрузки.
+    </p>
+  </footer>
+</main>

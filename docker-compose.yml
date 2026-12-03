@@ -58,7 +58,6 @@ services:
     restart: unless-stopped
 
   # Public entrypoint: Angular static files + /api proxy to the gateway.
-  # Stage 1 serves a placeholder; stage 2 adds the Angular build.
   web:
     build:
       context: .

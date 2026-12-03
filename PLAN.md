@@ -21,10 +21,9 @@ flower-checkout/
 │   ├── nginx/              # API-gateway: /api -> php-fpm:9000 (внутренний)
 │   │   ├── Dockerfile
 │   │   └── nginx.conf
-│   └── web/                # nginx: статика Angular + /api -> nginx
+│   └── web/                # nginx: сборка и статика Angular + /api -> nginx
 │       ├── Dockerfile
-│       ├── nginx.conf
-│       └── placeholder/    # заглушка этапа 1 до появления Angular
+│       └── nginx.conf
 ├── web/                    # Angular
 ├── pos/                    # Qt 6 / CMake
 ├── docs/                   # инструкции по ручному тестированию

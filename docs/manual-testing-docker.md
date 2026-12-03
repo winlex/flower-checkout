@@ -1,14 +1,14 @@
 # flower-checkout — проверка через Docker на любой машине
 
-Инструкция для этапа 1: поднять `php-fpm`, `nginx`, `web` и `db` в Docker и проверить API извне Docker. PHP, Composer и PostgreSQL вне контейнеров не нужны — достаточно Docker.
+Инструкция: поднять `php-fpm`, `nginx`, `web` и `db` в Docker и проверить API и веб-интерфейс извне Docker. PHP, Composer и PostgreSQL вне контейнеров не нужны — достаточно Docker.
 
 ## Как устроено
 
 ```text
-снаружи :8080 -> web :80 (Angular/заглушка + /api) -> nginx :80 -> php-fpm :9000 -> db :5432
+снаружи :8080 -> web :80 (Angular + /api) -> nginx :80 -> php-fpm :9000 -> db :5432
 ```
 
-- `web` — публичный вход: раздаёт статику Angular (на этапе 1 — заглушку) и проксирует `/api` во внутренний `nginx`.
+- `web` — публичный вход: раздаёт собранный Angular и проксирует `/api` во внутренний `nginx`.
 - `nginx` — внутренний API-gateway: принимает HTTP и передаёт `/api` в php-fpm по FastCGI.
 - `php-fpm` — Symfony на PHP-FPM. Он не отдаёт HTTP, только FastCGI на `9000`.
 - `db` — PostgreSQL.
@@ -76,7 +76,7 @@ Content-Type: application/json
 {"orders":[]}
 ```
 
-Сейчас `web` отдаёт заглушку на `/` и API на `/api/`. Angular появится на этапе 2 в этом же сервисе `web`; команда запуска не изменится.
+`web` отдаёт Angular-приложение на `/` и API на `/api/`. Откройте `http://localhost:8080/` в браузере — это веб-админка магазина.
 
 ### Формат `marketplace-order.json`
 
@@ -174,7 +174,7 @@ curl -s http://localhost:8080/api/orders | jq .
 
 ## 5. Проверка B — одновременный импорт
 
-Сбросьте БД (раздел 7), затем:
+Сбросьте БД (раздел 8), затем:
 
 ```bash
 curl -sS -o /tmp/import-1.json -w 'request 1: %{http_code}\n' \
@@ -267,7 +267,31 @@ curl -i -X POST \
 
 Ожидается `404 Not Found`.
 
-## 7. Сбросить БД
+## 7. Проверка D — веб-интерфейс
+
+Откройте `http://localhost:8080/` в браузере.
+
+1. Нажмите «Загрузить заказ» и выберите `marketplace-order.json`.
+2. Ожидается зелёный баннер «Заказ создан: MP-1001.» и строка в таблице:
+   внешний ID `MP-1001`, статус «Новый», позиция «Букет «Нежность»» (`B-101`, ×1).
+3. Повторите загрузку того же файла. Ожидается баннер
+   «Заказ уже был импортирован: MP-1001 (статус: Новый).»; вторая строка не появляется.
+4. Выдайте заказ через API:
+
+   ```bash
+   curl -X POST http://localhost:8080/api/orders/MP-1001/release
+   ```
+
+5. Не перезагружая страницу, подождите до 5 секунд: статус в таблице сменится
+   на «Выдан». Это фоновый polling `GET /api/orders`; кнопка «Обновить» делает
+   то же самое сразу.
+6. Проверьте ошибку: импортируйте файл с невалидным JSON. Ожидается красный
+   баннер «Ошибка: …».
+
+Если таблица остаётся пустой, откройте DevTools → Network: `POST /api/import`
+должен вернуть `201`, а `GET /api/orders` — `200`.
+
+## 8. Сбросить БД
 
 ```bash
 docker compose exec -T php-fpm php bin/console doctrine:query:sql \
@@ -281,7 +305,7 @@ docker compose exec -T php-fpm php bin/console doctrine:migrations:migrate --no-
 
 Внимание: это удаляет все данные в схеме `public`.
 
-## 8. Зайти в контейнер php-fpm
+## 9. Зайти в контейнер php-fpm
 
 ```bash
 docker compose exec php-fpm sh
@@ -308,7 +332,7 @@ exit
 
 Почему не `curl http://localhost` изнутри php-fpm: `php-fpm` слушает только `9000`, а `nginx` и `web` — отдельные контейнеры. В Kubernetes-поде контейнеры делят `localhost`, поэтому там `curl localhost` работал бы. В Compose используйте имя сервиса: `web` (публичный вход) или `nginx` (API-gateway).
 
-## 9. PHPUnit
+## 10. PHPUnit
 
 PHPUnit-тесты используют живой HTTP API. Их можно запустить вне Docker, если есть PHP и Composer:
 
@@ -324,9 +348,9 @@ BASE_URL=http://localhost:8080 vendor/bin/phpunit
 OK (8 tests, 98 assertions)
 ```
 
-Если PHP/Composer вне Docker нет, для Docker-проверки достаточно сценариев A/B/C через `curl` из разделов 4–6.
+Если PHP/Composer вне Docker нет, для Docker-проверки достаточно сценариев A/B/C через `curl` из разделов 4–6 и проверки D в браузере из раздела 7.
 
-## 10. Логи и остановка
+## 11. Логи и остановка
 
 ```bash
 # Статус
@@ -344,14 +368,15 @@ docker compose down -v
 
 `down` без `-v` сохраняет том `flower-checkout_db-data`.
 
-## 11. Этап 2: Angular и сеть
+## 12. Angular: сборка и dev-режим
 
-На этапе 2 в `docker/web/Dockerfile` добавится сборка Angular:
+В Docker `web` собирает Angular в multi-stage образе:
 
 ```text
-browser -> web :8080
-              ├── /        -> статика Angular
-              └── /api/    -> nginx -> php-fpm:9000
+web/ (исходники)
+  -> node:24-alpine: npm ci && npm run build
+  -> dist/web/browser
+  -> nginx: статика + proxy /api -> nginx -> php-fpm:9000
 ```
 
 `web` — публичный вход и статика, `nginx` — внутренний API-gateway. Фронтенд не ходит в php-fpm напрямую. Angular обращается к относительному `/api/...`, браузер отправляет запрос на тот же `localhost:8080`, `web` проксирует его в `nginx`, а тот — в php-fpm. Поэтому:
@@ -361,7 +386,25 @@ browser -> web :8080
 - фронт и API на одном origin;
 - команда запуска остаётся `docker compose up --build`.
 
-## 12. Если что-то пошло не так
+Для разработки без пересборки Docker:
+
+```bash
+cd web
+npm install
+npm start
+```
+
+`ng serve` поднимает `http://localhost:4200` и проксирует `/api` на `http://127.0.0.1:8080` (см. `web/proxy.conf.json`). На `8080` должен быть запущен стек Docker или `php -S` без Docker. Если адрес бэкенда другой — поправьте `proxy.conf.json`.
+
+Проверить production-сборку вне Docker:
+
+```bash
+cd web
+npm run build
+ls dist/web/browser
+```
+
+## 13. Если что-то пошло не так
 
 | Симптом | Причина / решение |
 |---|---|
@@ -377,8 +420,8 @@ browser -> web :8080
 | Хочу начать с чистой БД | `docker compose down -v`, затем снова `up` |
 | Нужно посмотреть БД | `docker compose exec -T php-fpm php bin/console doctrine:query:sql "SELECT id, external_id, status FROM orders ORDER BY id"` |
 
-## 13. Ограничения
+## 14. Ограничения
 
 - `marketplace-order.json` в репозитории — валидный входной контракт с заказом `MP-1001`. API читает `orders[].id` и `orders[].items`; для совместимости также поддерживаются алиасы `external_id`, `externalId`, `order_id`, `orderId`, `number`.
-- На этапе 1 `web` отдаёт заглушку на `/`; настоящий Angular появится на этапе 2.
-- Для этапа 1 не нужен Qt и не нужен Angular.
+- Веб-админка не содержит авторизации и рассчитана на один преднастроенный магазин.
+- Статусы в UI только `NEW` («Новый») и `RELEASED` («Выдан»).
