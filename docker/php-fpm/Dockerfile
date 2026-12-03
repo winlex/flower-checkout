@@ -21,8 +21,9 @@ WORKDIR /app
 COPY server/ /app/
 RUN composer install --no-dev --no-interaction --prefer-dist --no-progress \
         --optimize-autoloader --no-scripts \
-    && mkdir -p var/cache var/log \
-    && chown -R www-data:www-data var
+    && mkdir -p var/cache var/log var/share \
+    && chown -R www-data:www-data var \
+    && chmod -R a+rX /app
 
 COPY docker/php-fpm/entrypoint.sh /usr/local/bin/php-fpm-entrypoint
 RUN chmod +x /usr/local/bin/php-fpm-entrypoint
