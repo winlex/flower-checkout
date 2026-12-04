@@ -223,6 +223,12 @@ PostgreSQL.
 docker compose exec db psql -U orders -d orders
 ```
 
+Или извне Docker — БД опубликована на `127.0.0.1:5433`:
+
+```bash
+PGPASSWORD=orders psql -h 127.0.0.1 -p 5433 -U orders -d orders
+```
+
 Внутри `psql`:
 
 ```sql

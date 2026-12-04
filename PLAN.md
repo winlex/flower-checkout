@@ -26,10 +26,12 @@ flower-checkout/
 │       └── nginx.conf
 ├── web/                    # Angular
 ├── pos/                    # Qt 6 / CMake
+├── resources/              # скриншоты веб-админки, кассы и Docker
 ├── docs/                   # инструкции по ручному тестированию
 │   ├── manual-testing-scripts.md
 │   ├── manual-testing-terminal.md
-│   └── manual-testing-docker.md
+│   ├── manual-testing-docker.md
+│   └── manual-testing-pos-macos.md
 └── manual-tests/           # reset-db.sh, test-*.sh, run-stage1-checks.sh
 ```
 

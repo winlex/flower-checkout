@@ -6,6 +6,9 @@
 **/vendor
 **/var/cache
 **/var/log
+# Local environment overrides must not be baked into images
+**/.env.local
+**/.env.*.local
 web/dist
 pos/build
 *.log

@@ -6,20 +6,21 @@
 
 ```text
 снаружи :8080 -> web :80 (Angular + /api) -> nginx :80 -> php-fpm :9000 -> db :5432
+снаружи :5433 -> db :5432 (psql / GUI-клиент, только для отладки)
 ```
 
 - `web` — публичный вход: раздаёт собранный Angular и проксирует `/api` во внутренний `nginx`.
 - `nginx` — внутренний API-gateway: принимает HTTP и передаёт `/api` в php-fpm по FastCGI.
 - `php-fpm` — Symfony на PHP-FPM. Он не отдаёт HTTP, только FastCGI на `9000`.
-- `db` — PostgreSQL.
+- `db` — PostgreSQL. Наружу опубликован на `127.0.0.1:5433` для чтения и отладки извне Docker; приложение ходит в него по `db:5432` внутри сети Compose.
 
-`nginx` не публикует порт наружу: снаружи виден только `web` на `8080`. В Kubernetes-поде nginx и php-fpm часто делят `localhost`; в Docker Compose у контейнеров разные network namespace, поэтому `web` обращается к gateway по имени сервиса `nginx`.
+`nginx` не публикует порт наружу: снаружи видны только `web` на `8080` и `db` на `127.0.0.1:5433` (для отладки). В Kubernetes-поде nginx и php-fpm часто делят `localhost`; в Docker Compose у контейнеров разные network namespace, поэтому `web` обращается к gateway по имени сервиса `nginx`.
 
 ## 1. Что нужно
 
 - Docker Engine или Docker Desktop.
 - Docker Compose v2 (`docker compose`, не `docker-compose`).
-- Свободный порт `8080`.
+- Свободные порты `8080` (web) и `5433` (PostgreSQL для доступа извне Docker).
 - Git для клонирования репозитория.
 
 Проверка:
@@ -305,6 +306,42 @@ docker compose exec -T php-fpm php bin/console doctrine:migrations:migrate --no-
 
 Внимание: это удаляет все данные в схеме `public`.
 
+### Доступ к БД извне Docker
+
+`db` опубликован на `127.0.0.1:5433`, поэтому к нему можно подключаться любым
+клиентом извне Docker:
+
+```bash
+# Интерактивно (пароль orders)
+PGPASSWORD=orders psql -h 127.0.0.1 -p 5433 -U orders -d orders
+
+# Прочитать заказы одной командой
+PGPASSWORD=orders psql -h 127.0.0.1 -p 5433 -U orders -d orders \
+  -c 'SELECT external_id, status, items FROM orders ORDER BY id;'
+```
+
+Порт `5433` выбран специально, чтобы не конфликтовать с PostgreSQL,
+запущенным вне Docker на `5432`. Внутри Compose приложение по-прежнему
+подключается к `db:5432`, так что этот порт нужен только для отладки.
+
+Чтобы команды `php bin/console`, запущенные вне Docker, ходили в
+Docker-БД, создайте `server/.env.local` (он в `.gitignore`):
+
+```dotenv
+DATABASE_URL="postgresql://orders:orders@127.0.0.1:5433/orders?serverVersion=16&charset=utf8"
+```
+
+Либо выполняйте консольные команды внутри контейнера — публикация порта для
+этого не нужна:
+
+```bash
+docker compose exec -T php-fpm php bin/console doctrine:query:sql \
+  "SELECT external_id, status FROM orders"
+```
+
+Сброс БД из раздела 8 тоже проще делать через `./manual-tests/reset-db.sh`:
+скрипт сам определит запущенный Docker-стек.
+
 ## 9. Зайти в контейнер php-fpm
 
 ```bash
@@ -409,6 +446,8 @@ ls dist/web/browser
 | Симптом | Причина / решение |
 |---|---|
 | `port is already allocated` на `8080` | Порт занят. Остановите старый стек (`docker compose down`) или другой процесс на `8080` |
+| `connection refused` на `127.0.0.1:5432` из `php bin/console` вне Docker | БД живёт в Docker и не опубликована на `5432`. Используйте `docker compose exec -T php-fpm php bin/console …` или `server/.env.local` с портом `5433` (см. раздел 8) |
+| `port is already allocated` на `5433` | Порт БД, опубликованный наружу, занят. Остановите другой стек или поменяйте `5433` в `docker-compose.yml` |
 | `Cannot connect to the Docker daemon` | Docker не запущен. Запустите Docker Desktop / `systemctl start docker` |
 | `php-fpm` не становится healthy | `docker compose logs php-fpm`; чаще всего ошибка миграций или подключения к `db` |
 | `nginx` не становится healthy | `docker compose logs nginx php-fpm`; проверьте, что php-fpm healthy |
