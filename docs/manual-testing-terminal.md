@@ -409,7 +409,7 @@ BASE_URL=http://127.0.0.1:8080 vendor/bin/phpunit
 Ожидается:
 
 ```text
-OK (8 tests, 98 assertions)
+OK (9 tests, 112 assertions)
 ```
 
 PHPUnit-тесты используют уникальные ID, поэтому им не нужен пустой список заказов. Но сервер должен быть запущен.
@@ -475,3 +475,25 @@ docker compose exec -T php-fpm php bin/console doctrine:migrations:migrate --no-
 | Проверка B не создаёт гонку | Запустить сервер с `PHP_CLI_SERVER_WORKERS=4` |
 | `Address already in use` | Порт 8080 занят: остановить старый сервер или использовать другой порт |
 | `jq: command not found` | Установить `jq` или убрать `| jq .` и смотреть сырой JSON |
+
+## 11. Касса Qt
+
+Сборка и запуск вне Docker при уже запущенном API:
+
+```bash
+cd "$(git rev-parse --show-toplevel)/pos"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+./build/flower-pos --api-base http://127.0.0.1:8080
+```
+
+Сценарии выдачи, имитации потери ответа и сверки описаны в
+[`pos/README.md`](../pos/README.md). Отдельная инструкция для macOS:
+[`docs/manual-testing-pos-macos.md`](manual-testing-pos-macos.md).
+Интеграционный Qt Test:
+
+```bash
+cd "$(git rev-parse --show-toplevel)/pos"
+QT_QPA_PLATFORM=offscreen FLOWER_API_BASE=http://127.0.0.1:8080 \
+  ./build/tst-orders-model
+```

@@ -101,7 +101,7 @@ USE_DOCKER=1 ./manual-tests/reset-db.sh
 PASS: check A
 PASS: check B (order MP-1001)
 PASS: check C
-OK (8 tests, 98 assertions)
+OK (9 tests, 112 assertions)
 PASS: stage 1 checks
 ```
 

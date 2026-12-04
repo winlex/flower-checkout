@@ -48,6 +48,40 @@ final class ReleaseTest extends ApiTestCase
         $this->assertArrayHasKey('error', $response['body']);
     }
 
+    public function testDroppedResponseStillCommitsRelease(): void
+    {
+        $externalId = $this->uniqueExternalId('MP-DROP');
+        $payload = $this->orderPayload($externalId);
+
+        $import = $this->request('POST', '/api/import', $payload);
+        $this->assertStatus(201, $import, 'import before dropped release');
+
+        // The hook performs the release and then truncates the response, so the
+        // client must see a transport failure (or a gateway error) rather than
+        // a successful release response.
+        $dropped = $this->requestAllowingTransportFailure(
+            'POST',
+            sprintf('/api/orders/%s/release', $externalId),
+            ['X-Test-Fail: drop-response'],
+        );
+
+        $this->assertTrue(
+            $dropped['errno'] !== 0 || $dropped['status'] >= 500,
+            'X-Test-Fail: drop-response must not return a normal response: '.$dropped['raw'],
+        );
+
+        // Although the response was lost, the transaction committed.
+        $get = $this->request('GET', sprintf('/api/orders/%s', $externalId));
+        $this->assertStatus(200, $get, 'get after dropped release');
+        $this->assertSame('RELEASED', $get['body']['order']['status']);
+
+        // Repeating the call is still idempotent and reports the first release.
+        $repeat = $this->request('POST', sprintf('/api/orders/%s/release', $externalId));
+        $this->assertStatus(200, $repeat, 'repeat release after dropped response');
+        $this->assertTrue($repeat['body']['alreadyReleased']);
+        $this->assertSame('RELEASED', $repeat['body']['order']['status']);
+    }
+
     public function testConcurrentReleaseAndImportKeepReleasedStatus(): void
     {
         $externalId = $this->uniqueExternalId('MP-RELEASE-RACE');

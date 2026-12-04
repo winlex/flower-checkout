@@ -69,6 +69,53 @@ abstract class ApiTestCase extends TestCase
     }
 
     /**
+     * Like request(), but tolerates a response whose connection dies mid-body.
+     *
+     * @param list<string> $headers
+     *
+     * @return array{status: int, raw: string, errno: int, error: string}
+     */
+    protected function requestAllowingTransportFailure(
+        string $method,
+        string $path,
+        array $headers = [],
+        ?string $body = null,
+    ): array {
+        $handle = curl_init($this->baseUrl.$path);
+        $this->assertNotFalse($handle);
+
+        $httpHeaders = array_merge(['Accept: application/json'], $headers);
+        if ($body !== null) {
+            $httpHeaders[] = 'Content-Type: application/json';
+        }
+
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $httpHeaders,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 10,
+        ]);
+
+        if ($body !== null) {
+            curl_setopt($handle, CURLOPT_POSTFIELDS, $body);
+        }
+
+        $raw = curl_exec($handle);
+        $errno = curl_errno($handle);
+        $error = curl_error($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        curl_close($handle);
+
+        return [
+            'status' => $status,
+            'raw' => false === $raw ? '' : $raw,
+            'errno' => $errno,
+            'error' => $error,
+        ];
+    }
+
+    /**
      * Fires the same POST twice at the same time.
      *
      * @return list<array{status: int, body: array<string, mixed>, raw: string}>

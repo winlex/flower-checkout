@@ -345,10 +345,10 @@ BASE_URL=http://localhost:8080 vendor/bin/phpunit
 Ожидается:
 
 ```text
-OK (8 tests, 98 assertions)
+OK (9 tests, 112 assertions)
 ```
 
-Если PHP/Composer вне Docker нет, для Docker-проверки достаточно сценариев A/B/C через `curl` из разделов 4–6 и проверки D в браузере из раздела 7.
+Если PHP/Composer вне Docker нет, для Docker-проверки достаточно сценариев A/B/C через `curl` из разделов 4–6, проверки D в браузере из раздела 7 и проверки E в кассе Qt из раздела 14 (для неё нужны Qt и CMake вне Docker).
 
 ## 11. Логи и остановка
 
@@ -420,7 +420,36 @@ ls dist/web/browser
 | Хочу начать с чистой БД | `docker compose down -v`, затем снова `up` |
 | Нужно посмотреть БД | `docker compose exec -T php-fpm php bin/console doctrine:query:sql "SELECT id, external_id, status FROM orders ORDER BY id"` |
 
-## 14. Ограничения
+## 14. Проверка E — касса Qt
+
+Касса запускается вне Docker (ей нужен дисплей), а API может быть в Docker:
+
+```bash
+cd pos
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+./build/flower-pos --api-base http://localhost:8080
+```
+
+1. Импортируйте заказ через `http://localhost:8080/` (проверка D).
+2. В кассе выберите `MP-1001` и нажмите «Выдать заказ».
+3. Ожидается: во время запроса — «Ожидание подтверждения…», кнопка неактивна;
+   после ответа — «Выдан». В веб-админке статус сменится в течение 5 секунд.
+4. Проверка потери ответа: включите «Имитировать потерю ответа», создайте новый
+   заказ (или сбросьте БД), нажмите «Выдать заказ». Ожидается
+   «Результат неизвестен — сверьте с сервером». Нажмите «Сверить с сервером» —
+   касса покажет «Выдан», потому что выдача уже закоммичена.
+5. Проверьте в БД/API, что статус действительно `RELEASED`:
+
+   ```bash
+   curl -s http://localhost:8080/api/orders/MP-1001 | jq .order.status
+   ```
+
+Подробнее о сборке и сценариях — [`pos/README.md`](../pos/README.md).
+Отдельная пошаговая инструкция для macOS (включая закрытие окна во время
+запроса): [`docs/manual-testing-pos-macos.md`](manual-testing-pos-macos.md).
+
+## 15. Ограничения
 
 - `marketplace-order.json` в репозитории — валидный входной контракт с заказом `MP-1001`. API читает `orders[].id` и `orders[].items`; для совместимости также поддерживаются алиасы `external_id`, `externalId`, `order_id`, `orderId`, `number`.
 - Веб-админка не содержит авторизации и рассчитана на один преднастроенный магазин.
